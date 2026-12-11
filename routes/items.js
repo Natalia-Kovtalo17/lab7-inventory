@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const { upload } = require('../upload');
 const { HttpError } = require('../errors');
+const { methodNotAllowed } = require('../methodNotAllowed');
 
 const router = express.Router();
 
@@ -52,5 +53,13 @@ router.post('/', upload.single('photo'), async (req, res) => {
   const item = toItem(result.rows[0]);
   res.status(201).location(`/items/${item.id}`).json(item);
 });
+// Список усіх речей
+router.get('/', async (req, res) => {
+  const pool = req.app.locals.pool;
+  const result = await pool.query('SELECT * FROM items ORDER BY id');
+  res.json(result.rows.map(toItem));
+});
 
+// Усі інші методи для /items: 405 з переліком дозволених
+router.all('/', methodNotAllowed(['GET', 'POST']));
 module.exports = router;
