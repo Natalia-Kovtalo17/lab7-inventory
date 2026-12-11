@@ -62,4 +62,80 @@ router.get('/', async (req, res) => {
 
 // Усі інші методи для /items: 405 з переліком дозволених
 router.all('/', methodNotAllowed(['GET', 'POST']));
+
+// Перевіряє, що id у шляху є цілим додатним числом
+function parseId(value) {
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || id > 2147483647) {
+    throw new HttpError(400, 'Ідентифікатор має бути цілим додатним числом');
+  }
+  return id;
+}
+
+// Інформація про одну річ
+router.get('/:id', async (req, res) => {
+  const pool = req.app.locals.pool;
+  const id = parseId(req.params.id);
+
+  const result = await pool.query('SELECT * FROM items WHERE id = $1', [id]);
+  if (result.rowCount === 0) {
+    throw new HttpError(404, 'Річ не знайдено');
+  }
+
+  res.json(toItem(result.rows[0]));
+});
+
+// Зміна назви та/або опису речі
+router.patch('/:id', async (req, res) => {
+  const pool = req.app.locals.pool;
+  const id = parseId(req.params.id);
+  const body = req.body;
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, 'Тіло запиту має бути JSON-об\'єктом');
+  }
+
+  const hasName = 'name' in body;
+  const hasDescription = 'description' in body;
+
+  if (!hasName && !hasDescription) {
+    throw new HttpError(400, 'Передайте name і/або description');
+  }
+
+  let name = null;
+  let description = null;
+
+  if (hasName) {
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 255) {
+      throw new HttpError(400, 'Назва має бути непорожнім рядком (до 255 символів)');
+    }
+    name = body.name.trim();
+  }
+
+  if (hasDescription) {
+    if (typeof body.description !== 'string') {
+      throw new HttpError(400, 'Опис має бути рядком');
+    }
+    description = body.description;
+  }
+
+  // COALESCE залишає старе значення, якщо поле не передано (NULL)
+  const result = await pool.query(
+    `UPDATE items
+     SET name = COALESCE($1, name),
+         description = COALESCE($2, description)
+     WHERE id = $3
+     RETURNING *`,
+    [name, description, id]
+  );
+
+  if (result.rowCount === 0) {
+    throw new HttpError(404, 'Річ не знайдено');
+  }
+
+  res.json(toItem(result.rows[0]));
+});
+// Інші методи для /items/:id. Список методів доповнюватимемо
+// у міру додавання PATCH і DELETE.
+router.all('/:id', methodNotAllowed(['GET', 'PATCH']));
 module.exports = router;
