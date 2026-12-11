@@ -1,5 +1,6 @@
 const express = require('express');
 const { HttpError } = require('./errors');
+const itemsRouter = require('./routes/items');
 
 function createApp({ pool, photosDir }) {
   const app = express();
@@ -12,7 +13,7 @@ function createApp({ pool, photosDir }) {
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
-  // Тут пізніше з'являться маршрути.
+  app.use('/items', itemsRouter);
 
   // Неіснуючий шлях
   app.use((req, res, next) => {
@@ -29,6 +30,14 @@ function createApp({ pool, photosDir }) {
       message = 'Некоректний JSON у тілі запиту';
     }
 
+        if (err.name === 'MulterError') {
+      status = 400;
+      message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Файл завеликий (максимум 5 МБ)'
+          : 'Некоректні дані форми';
+    }
+    
     if (status >= 500) {
       console.error(err);
       status = 500;
