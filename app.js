@@ -1,6 +1,7 @@
 const express = require('express');
 const { HttpError } = require('./errors');
 const itemsRouter = require('./routes/items');
+const formsRouter = require('./routes/forms');
 
 function createApp({ pool, photosDir }) {
   const app = express();
@@ -14,6 +15,7 @@ function createApp({ pool, photosDir }) {
   app.use(express.urlencoded({ extended: false }));
 
   app.use('/items', itemsRouter);
+  app.use('/forms', formsRouter);
 
   // Неіснуючий шлях
   app.use((req, res, next) => {
@@ -37,7 +39,7 @@ function createApp({ pool, photosDir }) {
           ? 'Файл завеликий (максимум 5 МБ)'
           : 'Некоректні дані форми';
     }
-    
+
     if (status >= 500) {
       console.error(err);
       status = 500;
