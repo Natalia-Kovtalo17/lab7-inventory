@@ -3,6 +3,7 @@ const fs = require('fs');
 const { upload } = require('../upload');
 const { HttpError } = require('../errors');
 const { methodNotAllowed } = require('../methodNotAllowed');
+const path = require('path');
 
 const router = express.Router();
 
@@ -135,6 +136,39 @@ router.patch('/:id', async (req, res) => {
 
   res.json(toItem(result.rows[0]));
 });
+// Фото речі: віддаємо файл так, щоб браузер показав його як зображення
+router.get('/:id/photo', async (req, res, next) => {
+  const pool = req.app.locals.pool;
+  const id = parseId(req.params.id);
+
+  const result = await pool.query(
+    'SELECT photo_filename, photo_mimetype FROM items WHERE id = $1',
+    [id]
+  );
+  if (result.rowCount === 0) {
+    throw new HttpError(404, 'Річ не знайдено');
+  }
+
+  const { photo_filename, photo_mimetype } = result.rows[0];
+  if (!photo_filename) {
+    throw new HttpError(404, 'У цієї речі немає фото');
+  }
+
+  const filePath = path.resolve(req.app.locals.photosDir, photo_filename);
+
+  res.set('Content-Type', photo_mimetype);
+  res.set('Content-Disposition', 'inline');
+  res.set('X-Content-Type-Options', 'nosniff');
+
+  res.sendFile(filePath, (err) => {
+    if (err) {
+      next(err.code === 'ENOENT' ? new HttpError(404, 'Файл фото не знайдено') : err);
+    }
+  });
+});
+
+// Інші методи для /items/:id/photo (список доповнимо, коли додамо PUT)
+router.all('/:id/photo', methodNotAllowed(['GET']));
 // Інші методи для /items/:id. Список методів доповнюватимемо
 // у міру додавання PATCH і DELETE.
 router.all('/:id', methodNotAllowed(['GET', 'PATCH']));
