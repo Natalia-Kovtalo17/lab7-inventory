@@ -2,7 +2,7 @@ require('dotenv').config();
 
 const { Command } = require('commander');
 const fs = require('fs');
-const express = require('express');
+const { createApp } = require('./app');
 const { Pool } = require('pg');
 
 const program = new Command();
@@ -27,7 +27,7 @@ const pool = new Pool({
   database: process.env.POSTGRES_DB,
 });
 
-const app = express();
+const app = createApp({ pool, photosDir: photos });
 
 pool
   .query('SELECT 1')
