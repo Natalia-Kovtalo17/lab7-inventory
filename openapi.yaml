@@ -1,0 +1,359 @@
+openapi: 3.0.3
+info:
+  title: Сервіс інвентаризації
+  version: 1.0.0
+  description: >
+    Облік речей: назва, опис і фото. Дані зберігаються в PostgreSQL,
+    фото — файлами на диску.
+
+servers:
+  - url: http://localhost:3000
+    description: Локальний сервер (Docker)
+
+tags:
+  - name: Речі
+  - name: Фото
+  - name: Пошук
+  - name: Форми
+
+paths:
+  /forms/register:
+    get:
+      tags: [Форми]
+      summary: HTML-форма реєстрації речі
+      responses:
+        '200':
+          description: HTML-сторінка з формою
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+  /forms/search:
+    get:
+      tags: [Форми]
+      summary: HTML-форма пошуку речі за ідентифікатором
+      responses:
+        '200':
+          description: HTML-сторінка з формою
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+  /items:
+    get:
+      tags: [Речі]
+      summary: Список усіх речей
+      responses:
+        '200':
+          description: Масив речей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Item'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    post:
+      tags: [Речі]
+      summary: Зареєструвати нову річ
+      description: Дані надсилаються як multipart/form-data, бо разом з текстом може йти файл.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                  description: Назва (обов'язкова, не порожня)
+                description:
+                  type: string
+                  description: Опис
+                photo:
+                  type: string
+                  format: binary
+                  description: Фото (JPEG, PNG, GIF або WebP, до 5 МБ), необов'язкове
+      responses:
+        '201':
+          description: Річ створено
+          headers:
+            Location:
+              description: Адреса створеної речі
+              schema:
+                type: string
+                example: /items/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Немає назви, або файл не є зображенням, або файл завеликий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+  /items/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Речі]
+      summary: Інформація про одну річ
+      responses:
+        '200':
+          description: Річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          $ref: '#/components/responses/BadId'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    patch:
+      tags: [Речі]
+      summary: Змінити назву та/або опис
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+            example:
+              name: Ноутбук Dell
+              description: Кімната 12
+      responses:
+        '200':
+          description: Оновлена річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Некоректний id, порожнє тіло або порожня назва
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    delete:
+      tags: [Речі]
+      summary: Видалити річ разом із фото
+      responses:
+        '204':
+          description: Річ видалено, тіла відповіді немає
+        '400':
+          $ref: '#/components/responses/BadId'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+  /items/{id}/photo:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Фото]
+      summary: Отримати фото речі
+      description: Браузер показує відповідь як зображення (Content-Disposition inline).
+      responses:
+        '200':
+          description: Зображення
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadId'
+        '404':
+          description: Речі немає або в неї немає фото
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    put:
+      tags: [Фото]
+      summary: Замінити фото речі
+      description: Старе фото видаляється з диска.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                  description: Нове фото (JPEG, PNG, GIF або WebP, до 5 МБ)
+      responses:
+        '200':
+          description: Оновлена річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Некоректний id, немає файлу, файл не зображення або завеликий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+  /search:
+    get:
+      tags: [Пошук]
+      summary: Знайти річ за ідентифікатором (обробляє форму пошуку)
+      description: >
+        Прапорець photo: увімкнений чекбокс браузер надсилає як photo=on,
+        вимкнений не надсилає зовсім. Без прапорця у відповіді немає поля photo_url.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: photo
+          in: query
+          required: false
+          description: Якщо on, у відповідь додається посилання на фото
+          schema:
+            type: string
+            enum: [on]
+      responses:
+        '200':
+          description: Знайдена річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Не передано id або він некоректний
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+components:
+  parameters:
+    ItemId:
+      name: id
+      in: path
+      required: true
+      description: Ідентифікатор речі
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+  schemas:
+    Item:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 1
+        name:
+          type: string
+          example: Ноутбук
+        description:
+          type: string
+          example: Dell, кафедра
+        photo_url:
+          type: string
+          nullable: true
+          readOnly: true
+          example: /items/1/photo
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            status:
+              type: integer
+              example: 404
+            message:
+              type: string
+              example: Річ не знайдено
+
+  responses:
+    BadId:
+      description: Ідентифікатор не є цілим додатним числом
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Речі не знайдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MethodNotAllowed:
+      description: Метод не підтримується для цього шляху
+      headers:
+        Allow:
+          description: Перелік дозволених методів
+          schema:
+            type: string
+            example: GET, POST
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
