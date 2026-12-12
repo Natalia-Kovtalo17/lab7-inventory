@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Пошук речі</title>
+</head>
+<body>
+  <h1>Пошук речі за ідентифікатором</h1>
+
+  <form action="/search" method="get">
+    <p>
+      <label for="id">Ідентифікатор:</label><br>
+      <input type="number" id="id" name="id" min="1" required>
+    </p>
+    <p>
+      <label>
+        <input type="checkbox" name="photo" value="on">
+        Додати посилання на фото
+      </label>
+    </p>
+    <button type="submit">Знайти</button>
+  </form>
+
+  <p><a href="/forms/register">Зареєструвати нову річ</a></p>
+</body>
+</html>

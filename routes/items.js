@@ -1,31 +1,15 @@
 const express = require('express');
-const fs = require('fs');
+const path = require('path');
 const { upload } = require('../upload');
 const { HttpError } = require('../errors');
 const { methodNotAllowed } = require('../methodNotAllowed');
-const path = require('path');
+const { toItem, parseId, removeFile, removePhoto } = require('../helpers');
 
 const router = express.Router();
 
-// Перетворює рядок з бази на об'єкт для відповіді
-function toItem(row) {
-  return {
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    photo_url: row.photo_filename ? `/items/${row.id}/photo` : null,
-    created_at: row.created_at,
-  };
-}
+// ---------- /items ----------
 
-// Видаляє файл, який multer уже зберіг, якщо річ не вдалося створити
-async function removeFile(file) {
-  if (file) {
-    await fs.promises.unlink(file.path).catch(() => {});
-  }
-}
-
-// Реєстрація нової речі
+// Реєстрація нової речі (multipart/form-data: name, description, photo)
 router.post('/', upload.single('photo'), async (req, res) => {
   const pool = req.app.locals.pool;
   const body = req.body || {};
@@ -35,7 +19,7 @@ router.post('/', upload.single('photo'), async (req, res) => {
 
   if (!name || name.length > 255) {
     await removeFile(req.file);
-    throw new HttpError(400, 'Назва обов\'язкова (до 255 символів)');
+    throw new HttpError(400, "Назва обов'язкова (до 255 символів)");
   }
 
   let result;
@@ -44,7 +28,12 @@ router.post('/', upload.single('photo'), async (req, res) => {
       `INSERT INTO items (name, description, photo_filename, photo_mimetype)
        VALUES ($1, $2, $3, $4)
        RETURNING *`,
-      [name, description, req.file ? req.file.filename : null, req.file ? req.file.mimetype : null]
+      [
+        name,
+        description,
+        req.file ? req.file.filename : null,
+        req.file ? req.file.mimetype : null,
+      ]
     );
   } catch (err) {
     await removeFile(req.file);
@@ -54,6 +43,7 @@ router.post('/', upload.single('photo'), async (req, res) => {
   const item = toItem(result.rows[0]);
   res.status(201).location(`/items/${item.id}`).json(item);
 });
+
 // Список усіх речей
 router.get('/', async (req, res) => {
   const pool = req.app.locals.pool;
@@ -64,14 +54,7 @@ router.get('/', async (req, res) => {
 // Усі інші методи для /items: 405 з переліком дозволених
 router.all('/', methodNotAllowed(['GET', 'POST']));
 
-// Перевіряє, що id у шляху є цілим додатним числом
-function parseId(value) {
-  const id = Number(value);
-  if (!/^\d+$/.test(value) || id > 2147483647) {
-    throw new HttpError(400, 'Ідентифікатор має бути цілим додатним числом');
-  }
-  return id;
-}
+// ---------- /items/:id ----------
 
 // Інформація про одну річ
 router.get('/:id', async (req, res) => {
@@ -86,14 +69,14 @@ router.get('/:id', async (req, res) => {
   res.json(toItem(result.rows[0]));
 });
 
-// Зміна назви та/або опису речі
+// Зміна назви та/або опису речі (application/json)
 router.patch('/:id', async (req, res) => {
   const pool = req.app.locals.pool;
   const id = parseId(req.params.id);
   const body = req.body;
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new HttpError(400, 'Тіло запиту має бути JSON-об\'єктом');
+    throw new HttpError(400, "Тіло запиту має бути JSON-об'єктом");
   }
 
   const hasName = 'name' in body;
@@ -136,6 +119,28 @@ router.patch('/:id', async (req, res) => {
 
   res.json(toItem(result.rows[0]));
 });
+
+// Видалення речі разом із файлом її фото
+router.delete('/:id', async (req, res) => {
+  const pool = req.app.locals.pool;
+  const id = parseId(req.params.id);
+
+  const result = await pool.query(
+    'DELETE FROM items WHERE id = $1 RETURNING photo_filename',
+    [id]
+  );
+  if (result.rowCount === 0) {
+    throw new HttpError(404, 'Річ не знайдено');
+  }
+
+  await removePhoto(req.app.locals.photosDir, result.rows[0].photo_filename);
+  res.status(204).end();
+});
+
+router.all('/:id', methodNotAllowed(['GET', 'PATCH', 'DELETE']));
+
+// ---------- /items/:id/photo ----------
+
 // Фото речі: віддаємо файл так, щоб браузер показав його як зображення
 router.get('/:id/photo', async (req, res, next) => {
   const pool = req.app.locals.pool;
@@ -167,9 +172,48 @@ router.get('/:id/photo', async (req, res, next) => {
   });
 });
 
-// Інші методи для /items/:id/photo (список доповнимо, коли додамо PUT)
-router.all('/:id/photo', methodNotAllowed(['GET']));
-// Інші методи для /items/:id. Список методів доповнюватимемо
-// у міру додавання PATCH і DELETE.
-router.all('/:id', methodNotAllowed(['GET', 'PATCH']));
+// Заміна фото речі (multipart/form-data: photo)
+router.put('/:id/photo', upload.single('photo'), async (req, res) => {
+  const pool = req.app.locals.pool;
+  let oldFilename = null;
+  let row;
+
+  try {
+    const id = parseId(req.params.id);
+
+    if (!req.file) {
+      throw new HttpError(400, 'Передайте файл зображення у полі photo');
+    }
+
+    const current = await pool.query(
+      'SELECT photo_filename FROM items WHERE id = $1',
+      [id]
+    );
+    if (current.rowCount === 0) {
+      throw new HttpError(404, 'Річ не знайдено');
+    }
+    oldFilename = current.rows[0].photo_filename;
+
+    const result = await pool.query(
+      `UPDATE items
+       SET photo_filename = $1, photo_mimetype = $2
+       WHERE id = $3
+       RETURNING *`,
+      [req.file.filename, req.file.mimetype, id]
+    );
+    row = result.rows[0];
+  } catch (err) {
+    // multer уже зберіг файл, а річ не оновилась: прибираємо його
+    await removeFile(req.file);
+    throw err;
+  }
+
+  // Старе фото більше не потрібне
+  await removePhoto(req.app.locals.photosDir, oldFilename);
+
+  res.json(toItem(row));
+});
+
+router.all('/:id/photo', methodNotAllowed(['GET', 'PUT']));
+
 module.exports = router;
